@@ -1,0 +1,6 @@
+out/
+runs/
+__pycache__/
+*.pt
+.claude/settings.local.json
+*.onnx.data

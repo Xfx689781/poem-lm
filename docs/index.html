@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>写诗小模型</title>
+<meta name="description" content="一个从零训练的小模型，在浏览器里写五绝、七绝、五律、七律和藏头诗。">
+<style>
+  :root {
+    --paper: #f6f1e7; --card: #fffdf8; --ink: #2b2622; --muted: #7a7066; --line: #e2d8c8;
+    --red: #a8322d; --red-soft: #f3e1dc; --warn: #8a5a00; --warn-bg: #fbf0d9;
+    --btn: #a8322d; /* 主按钮底色，配白字对比度约 6.6:1，深色模式也用它 */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1c1a18; --card: #25221f; --ink: #ece5da; --muted: #a39a8f; --line: #3a3530;
+      --red: #e0675f; --red-soft: #3a2422; --warn: #f0c46a; --warn-bg: #3a3020;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    line-height: 1.6;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 18px 40px; }
+  h1 { margin: 0; font-size: 1.7rem; letter-spacing: .15em; }
+  .sub { margin: 4px 0 22px; color: var(--muted); font-size: .92rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  label, .label { display: block; font-size: .9rem; color: var(--muted); margin: 0 0 6px; }
+  .field { margin-bottom: 16px; }
+  input[type=text] {
+    width: 100%; font: inherit; font-size: 1.05rem; color: var(--ink); background: transparent;
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  }
+  input[type=text]:focus, button:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+  .kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .kinds button {
+    font: inherit; padding: 8px 0; min-height: 44px; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--ink); cursor: pointer;
+  }
+  .kinds button[aria-pressed=true] { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  input[type=range] { flex: 1; accent-color: var(--red); }
+  .temp-val { min-width: 2.4em; text-align: right; font-variant-numeric: tabular-nums; }
+  .hint { font-size: .82rem; color: var(--muted); margin-top: 4px; }
+  .warn { font-size: .86rem; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 6px 10px; margin-top: 8px; }
+  .warn:empty { display: none; }
+  details { margin-bottom: 16px; font-size: .9rem; color: var(--muted); }
+  details input[type=number] { width: 5em; font: inherit; font-size: 16px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  .actions { display: flex; gap: 10px; }
+  .actions button {
+    flex: 1; font: inherit; font-size: 1.05rem; padding: 11px 0; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--btn); background: var(--btn); color: #fff; letter-spacing: .1em; min-height: 44px;
+  }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .actions button.ghost { flex: 0 0 34%; background: transparent; color: var(--red); border-color: var(--red); }
+  .actions button:disabled { opacity: .45; cursor: not-allowed; }
+  .progress { margin: 0 0 14px; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--red); transition: width .2s; }
+  .progress p { margin: 6px 0 0; font-size: .85rem; color: var(--muted); }
+  .poem { margin-top: 18px; min-height: 9em; text-align: center; padding: 22px 10px; }
+  .poem h2 { margin: 0 0 12px; font-size: 1.25rem; letter-spacing: .1em; }
+  .poem .lines { font-size: clamp(1.05rem, 4.6vw, 1.3rem); letter-spacing: .12em; white-space: pre-line; }
+  .poem .empty { color: var(--muted); font-size: .95rem; }
+  .poem .err { color: var(--red); font-size: .95rem; }
+  footer { margin-top: 22px; font-size: .8rem; color: var(--muted); text-align: center; line-height: 1.8; }
+  footer strong { color: var(--ink); font-weight: normal; }
+</style>
+</head>
+<body>
+<main>
+  <h1>写诗小模型</h1>
+  <p class="sub">一个从零训练的小模型，学了近三万首唐诗，在你的浏览器里写诗。</p>
+
+  <div class="progress" id="progress">
+    <div class="bar" id="bar-wrap" role="progressbar" aria-label="模型加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
+    <p id="progress-text">正在准备…</p>
+  </div>
+
+  <form class="card" id="form" autocomplete="off">
+    <div class="field">
+      <label for="title">标题</label>
+      <input type="text" id="title" maxlength="12" placeholder="春夜">
+      <div class="warn" id="title-warn"></div>
+    </div>
+    <div class="field">
+      <span class="label" id="kind-label">体裁</span>
+      <div class="kinds" role="group" aria-labelledby="kind-label">
+        <button type="button" data-kind="五绝" aria-pressed="false">五绝</button>
+        <button type="button" data-kind="七绝" aria-pressed="true">七绝</button>
+        <button type="button" data-kind="五律" aria-pressed="false">五律</button>
+        <button type="button" data-kind="七律" aria-pressed="false">七律</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="temp">温度</label>
+      <div class="row">
+        <span class="hint">稳</span>
+        <input type="range" id="temp" min="0.3" max="1.5" step="0.1" value="0.8">
+        <span class="hint">野</span>
+        <span class="temp-val" id="temp-val">0.8</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="head">藏头（可不填）</label>
+      <input type="text" id="head" maxlength="4" placeholder="例如：春夏秋冬">
+      <div class="hint" id="head-hint">每句第一个字依次用这几个字，绝句最多 4 个字</div>
+      <div class="warn" id="head-warn"></div>
+    </div>
+    <details>
+      <summary>更多设置</summary>
+      <p><label for="rep" style="display:inline">少重复用字：</label>
+        <input type="number" id="rep" min="0" max="3" step="0.5" value="1" inputmode="decimal">
+        <span class="hint">给已经用过的字减分，0 为不减</span></p>
+    </details>
+    <div class="actions">
+      <button type="submit" id="go" disabled>写一首</button>
+      <button type="button" class="ghost" id="copy" disabled>复制</button>
+    </div>
+  </form>
+
+  <div class="sr-only" role="status" aria-live="polite" id="announce"></div>
+  <section class="card poem" id="poem" aria-label="生成的诗">
+    <p class="empty">模型加载好以后，点“写一首”。</p>
+  </section>
+
+  <footer>
+    <strong>由小模型生成，仅供娱乐。</strong>诗句可能不通、不押韵，也可能和古人的句子相似。<br>
+    模型在你的设备上运行，输入内容不会上传。训练数据来自 chinese-poetry（MIT 许可）。
+  </footer>
+</main>
+<noscript><p style="text-align:center">需要开启 JavaScript 才能写诗。</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
